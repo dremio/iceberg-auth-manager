@@ -71,7 +71,7 @@ jobs:
       # The access token is valid for (only) one hour. See https://github.com/actions/create-github-app-token for details.
       - name: Generate access token
         id: generate-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.DREMIO_RELEASE_BOT_APP_ID }}
           private-key: ${{ secrets.DREMIO_RELEASE_BOT_PRIVATE_KEY }}
