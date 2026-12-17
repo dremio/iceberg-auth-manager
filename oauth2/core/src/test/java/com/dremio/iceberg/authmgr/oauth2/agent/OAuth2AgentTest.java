@@ -75,13 +75,16 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.assertj.core.api.SoftAssertions;
@@ -1394,5 +1397,117 @@ class OAuth2AgentTest {
         .withHeader("Retry-After", retryAfter)
         .withContentType(MediaType.APPLICATION_JSON)
         .withBody("{\"error\":\"slow_down\"}");
+  }
+
+  /**
+   * Regression test for a race in the wake-up path: when the agent wakes from idle with an expired
+   * token, a second thread calling {@code authenticate()} while the first one is still inside
+   * {@code wakeUp()} must not get the stale token that was current before the wake-up.
+   *
+   * <p>The interleaving is forced deterministically with latches, no sleeps or retries: the first
+   * thread is parked inside the executor, that is, after {@code sleeping} has been reset but before
+   * the renewal has been registered as the current tokens future.
+   */
+  @Test
+  void testConcurrentCallersDuringWakeUp() throws Exception {
+
+    ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+    mockExecutorExecute(executor);
+    AtomicReference<Runnable> currentRenewalTask = mockExecutorSchedule(executor);
+
+    try (TestEnvironment env =
+            TestEnvironment.builder()
+                .grantType(GrantType.PASSWORD)
+                .executor(executor)
+                .discoveryEnabled(false)
+                .build();
+        OAuth2Agent agent = env.newAgent()) {
+
+      TestClock clock = (TestClock) env.getClock();
+      assertThat(agent.authenticate().getValue()).isEqualTo(ACCESS_TOKEN_INITIAL);
+
+      // Put the agent to sleep: the renewal task refreshes the tokens, then detects idleness.
+      clock.plus(env.getOAuth2Config().getTokenRefreshConfig().getIdleTimeout().plusSeconds(1));
+      currentRenewalTask.get().run();
+      assertThat(agent).extracting("sleeping", ATOMIC_BOOLEAN).isTrue();
+      assertThat(agent.getCurrentTokens().getTokens().getAccessToken().getValue())
+          .isEqualTo(ACCESS_TOKEN_REFRESHED);
+
+      // The token the agent went to sleep with expires while it sleeps.
+      clock.plus(ACCESS_TOKEN_LIFESPAN);
+
+      // From now on the token endpoint hands out a recognizable token on refresh,
+      // so the stale token (ACCESS_TOKEN_REFRESHED) can be told apart from a fresh one.
+      env.reset();
+      AtomicInteger refreshRequests =
+          respondToTokenRequests(env, "refresh_token", tokenResponse("access_after_wakeup"));
+
+      // Park the first thread that reaches the executor while it is waking the agent up.
+      CountDownLatch insideWakeUp = new CountDownLatch(1);
+      CountDownLatch releaseWakeUp = new CountDownLatch(1);
+      AtomicBoolean firstCall = new AtomicBoolean(true);
+      doAnswer(
+              invocation -> {
+                if (firstCall.compareAndSet(true, false)) {
+                  insideWakeUp.countDown();
+                  assertThat(releaseWakeUp.await(10, TimeUnit.SECONDS)).isTrue();
+                }
+                ((Runnable) invocation.getArgument(0)).run();
+                return null;
+              })
+          .when(executor)
+          .execute(any(Runnable.class));
+
+      // Thread 1 wakes the agent up and parks inside wakeUp().
+      CompletableFuture<AccessToken> wakerResult = new CompletableFuture<>();
+      authenticateInThread(agent, wakerResult, "waker");
+      assertThat(insideWakeUp.await(10, TimeUnit.SECONDS))
+          .as("the waker should reach the executor while waking the agent up")
+          .isTrue();
+
+      // Thread 2 calls authenticate() while the wake-up is in progress.
+      CompletableFuture<AccessToken> lateResult = new CompletableFuture<>();
+      Thread lateCaller = authenticateInThread(agent, lateResult, "late-caller");
+
+      // Wait until thread 2 has either returned (the bug: it used the stale token)
+      // or got stuck behind thread 1 (the expected behavior).
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (!lateResult.isDone()
+          && lateCaller.getState() == Thread.State.RUNNABLE
+          && System.nanoTime() < deadline) {
+        Thread.onSpinWait();
+      }
+
+      assertThat(lateResult).isNotDone();
+
+      releaseWakeUp.countDown();
+
+      // Both callers must end up with the freshly obtained token, from a single request.
+      assertThat(wakerResult)
+          .succeedsWithin(Duration.ofSeconds(10))
+          .extracting(AccessToken::getValue)
+          .isEqualTo("access_after_wakeup");
+      assertThat(lateResult)
+          .succeedsWithin(Duration.ofSeconds(10))
+          .extracting(AccessToken::getValue)
+          .isEqualTo("access_after_wakeup");
+      assertThat(refreshRequests).hasValue(1);
+    }
+  }
+
+  private static Thread authenticateInThread(
+      OAuth2Agent agent, CompletableFuture<AccessToken> result, String name) {
+    Thread thread =
+        new Thread(
+            () -> {
+              try {
+                result.complete(agent.authenticate());
+              } catch (Throwable e) {
+                result.completeExceptionally(e);
+              }
+            },
+            name);
+    thread.start();
+    return thread;
   }
 }
