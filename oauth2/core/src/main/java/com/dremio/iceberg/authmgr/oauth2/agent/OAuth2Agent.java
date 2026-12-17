@@ -92,6 +92,11 @@ public final class OAuth2Agent implements Closeable {
   private volatile Instant lastAccess;
   private volatile Instant lastWarn;
 
+  /**
+   * Guards the sleeping-to-awake transition in {@link #onAgentAccessed()}, so that callers that
+   * lose the race to wake the agent up wait until {@link #wakeUp(Instant)} has published the
+   * renewed tokens future instead of reading the stale one.
+   */
   private final Object wakeLock = new Object();
 
   /**
@@ -680,6 +685,12 @@ public final class OAuth2Agent implements Closeable {
     agentAccessed.complete(null);
     Instant now = clock.instant();
     lastAccess = now;
+
+    // The lock is required even though the flag is an AtomicBoolean: the CAS below flips
+    // "sleeping" to false *before* wakeUp() has published the renewed tokens future. Without
+    // the lock, a caller that loses the CAS would skip wakeUp() and read the stale (possibly
+    // expired) tokens from currentTokensFuture. Holding the lock makes such callers wait until
+    // wakeUp() has returned, so that they see the new future and wait for it as well.
     synchronized (wakeLock) {
       if (sleeping.compareAndSet(true, false)) {
         wakeUp(now);
