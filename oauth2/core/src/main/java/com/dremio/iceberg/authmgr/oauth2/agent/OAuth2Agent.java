@@ -92,6 +92,8 @@ public final class OAuth2Agent implements Closeable {
   private volatile Instant lastAccess;
   private volatile Instant lastWarn;
 
+  private final Object wakeLock = new Object();
+
   /**
    * The number of renewals that failed in a row, reset by the first successful one. Drives the
    * exponential backoff between renewal attempts, see {@link #nextTokenRefresh(TokensResult,
@@ -678,8 +680,10 @@ public final class OAuth2Agent implements Closeable {
     agentAccessed.complete(null);
     Instant now = clock.instant();
     lastAccess = now;
-    if (sleeping.compareAndSet(true, false)) {
-      wakeUp(now);
+    synchronized (wakeLock) {
+      if (sleeping.compareAndSet(true, false)) {
+        wakeUp(now);
+      }
     }
   }
 
