@@ -44,7 +44,7 @@ jobs:
 
     # Only run in the original repository, not forks
     if: github.repository == 'dremio/iceberg-auth-manager'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     
     steps:
 

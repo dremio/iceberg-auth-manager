@@ -22,9 +22,9 @@ errorprone = "2.53.0"
 hadoop = "3.5.0"
 iceberg = "1.12.0" # When updating iceberg version, also update the iceberg test versions in gradle.properties
 immutables = "2.12.3"
-mockito = "5.24.0"
+mockito = "5.25.0"
 mockserver = "9.4.0"
-nimbus-oauth2 = "11.39"
+nimbus-oauth2 = "11.39.1"
 nimbus-jose-jwt = "10.10"
 slf4j = "2.0.17"
 
@@ -64,7 +64,7 @@ nimbus-oauth2-oidc-sdk = { module = "com.nimbusds:oauth2-oidc-sdk", version.ref 
 nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus-jose-jwt" }
 s3mock-testcontainers = { module = "com.adobe.testing:s3mock-testcontainers", version = "5.2.3" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
-smallrye-config = { module = "io.smallrye.config:smallrye-config", version = "4.2.2" }
+smallrye-config = { module = "io.smallrye.config:smallrye-config", version = "4.3.0" }
 testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version = "2.0.5" }
 testcontainers-keycloak = { module = "com.github.dasniko:testcontainers-keycloak", version = "4.4.1" }
 
