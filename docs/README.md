@@ -88,6 +88,12 @@ The Dremio AuthManager for Apache Iceberg supports
 asymmetric keypair held by the client so that stolen tokens cannot be replayed. DPoP is opt-in; see
 the [DPoP](./dpop.md) section for details on how to enable and configure it.
 
+## Post-Quantum Readiness
+
+Traffic to the authorization server can be recorded today and decrypted once quantum computers
+become capable enough. See the [Post-Quantum Readiness](./post-quantum.md) section for how to
+enable post-quantum key exchange for TLS, and for the status of post-quantum signatures.
+
 ## Migration From Iceberg's Built-In OAuth2 `AuthManager`
 
 Migrating from Iceberg's built-in OAuth2 `AuthManager` to the Dremio AuthManager for Apache Iceberg
