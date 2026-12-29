@@ -51,8 +51,8 @@ public interface TokenRefreshConfig {
 
   /**
    * Default access token lifespan; if the OAuth2 server returns an access token without specifying
-   * its expiration time, this value will be used. Note that when this happens, a warning will be
-   * logged.
+   * its expiration time, this value will be used, counted from the time the token was issued. Note
+   * that when this happens, a warning will be logged.
    *
    * <p>Optional, defaults to {@value #DEFAULT_ACCESS_TOKEN_LIFESPAN}. Must be a valid <a
    * href="https://en.wikipedia.org/wiki/ISO_8601#Durations">ISO-8601 duration</a>.

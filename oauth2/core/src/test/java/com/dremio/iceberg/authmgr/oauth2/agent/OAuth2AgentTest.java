@@ -1049,6 +1049,105 @@ class OAuth2AgentTest {
     }
   }
 
+  /**
+   * An access token without {@code expires_in}, that is not a JWT either, is assumed to last for
+   * the default lifespan from the time it was issued: when the agent wakes up long after that, the
+   * token must be renewed, not handed out.
+   */
+  @Test
+  void testWakeUpWithoutExpiresIn() {
+
+    ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+    mockExecutorExecute(executor);
+    List<Duration> delays = new ArrayList<>();
+    AtomicReference<Runnable> currentRenewalTask = mockExecutorSchedule(executor, delays);
+
+    try (TestEnvironment env =
+        TestEnvironment.builder()
+            .grantType(GrantType.CLIENT_CREDENTIALS)
+            .executor(executor)
+            .discoveryEnabled(false)
+            .build()) {
+
+      env.reset();
+      AtomicInteger requests = new AtomicInteger();
+      TestServer.getInstance()
+          .when(tokenRequest(env, "client_credentials"))
+          .respond(
+              request -> tokenResponseWithoutExpiresIn("access_" + requests.incrementAndGet()));
+
+      try (OAuth2Agent agent = env.newAgent()) {
+
+        TestClock clock = (TestClock) env.getClock();
+        Duration normalDelay = ACCESS_TOKEN_LIFESPAN.minusSeconds(5);
+
+        soft.assertThat(agent.authenticate().getValue()).isEqualTo("access_1");
+        soft.assertThat(delays).containsExactly(normalDelay);
+
+        // The scheduled renewal runs on time, then the agent detects that it is idle and sleeps.
+        clock.plus(normalDelay);
+        currentRenewalTask.get().run();
+        soft.assertThat(agent).extracting("sleeping", ATOMIC_BOOLEAN).isTrue();
+        soft.assertThat(agent.getCurrentTokens().getTokens().getAccessToken().getValue())
+            .isEqualTo("access_2");
+
+        // Long after the assumed lifespan of access_2, the agent is used again: it must fetch new
+        // tokens instead of handing out access_2.
+        clock.plus(Duration.ofHours(8));
+        soft.assertThat(agent.authenticate().getValue()).isEqualTo("access_3");
+        soft.assertThat(requests).hasValue(3);
+        soft.assertThat(delays).last().isEqualTo(normalDelay);
+      }
+    }
+  }
+
+  /**
+   * An access token without {@code expires_in}, that is not a JWT either, is assumed to last for
+   * the default lifespan from the time it was issued: when renewing it fails after that, the next
+   * attempt must happen after a short backoff, not after another full lifespan.
+   */
+  @Test
+  void testFailedRenewalWithoutExpiresIn() {
+
+    ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+    mockExecutorExecute(executor);
+    List<Duration> delays = new ArrayList<>();
+    AtomicReference<Runnable> currentRenewalTask = mockExecutorSchedule(executor, delays);
+
+    try (TestEnvironment env =
+        TestEnvironment.builder()
+            .grantType(GrantType.CLIENT_CREDENTIALS)
+            .executor(executor)
+            .discoveryEnabled(false)
+            .build()) {
+
+      env.reset();
+      respondToTokenRequests(env, "client_credentials", tokenResponseWithoutExpiresIn("access_1"));
+
+      try (OAuth2Agent agent = env.newAgent()) {
+
+        TestClock clock = (TestClock) env.getClock();
+        Duration normalDelay = ACCESS_TOKEN_LIFESPAN.minusSeconds(5);
+
+        soft.assertThat(agent.authenticate().getValue()).isEqualTo("access_1");
+        soft.assertThat(delays).containsExactly(normalDelay);
+
+        // The token endpoint is now unavailable. By the time the renewal runs, the assumed lifespan
+        // of access_1 is over.
+        env.reset();
+        AtomicInteger requests =
+            respondToTokenRequests(env, "client_credentials", response().withStatusCode(503));
+        clock.plus(ACCESS_TOKEN_LIFESPAN);
+        agent.authenticate(); // keep the agent from going idle
+        currentRenewalTask.get().run();
+        soft.assertThat(requests).hasValue(1);
+
+        // The next attempt is made after the minimum backoff
+        soft.assertThat(delays).containsExactly(normalDelay, Duration.ofSeconds(5));
+      }
+    }
+  }
+
   @ParameterizedTest
   @EnumSource(HttpClientType.class)
   void testRefreshRetriedOnTransientError(HttpClientType httpClientType) {
@@ -1389,6 +1488,13 @@ class OAuth2AgentTest {
                 "{\"access_token\":\"%s\",\"token_type\":\"bearer\",\"expires_in\":%d,"
                     + "\"refresh_token\":\"%s\"}",
                 accessToken, ACCESS_TOKEN_LIFESPAN.toSeconds(), REFRESH_TOKEN_INITIAL));
+  }
+
+  private static HttpResponse tokenResponseWithoutExpiresIn(String accessToken) {
+    return response()
+        .withContentType(MediaType.APPLICATION_JSON)
+        .withBody(
+            String.format("{\"access_token\":\"%s\",\"token_type\":\"bearer\"}", accessToken));
   }
 
   private static HttpResponse rateLimitedResponse(String retryAfter) {

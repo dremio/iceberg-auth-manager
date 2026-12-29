@@ -166,7 +166,7 @@ Whether to enable token refresh. If enabled, the agent will automatically refres
 
 ### `rest.auth.oauth2.token-refresh.access-token-lifespan`
 
-Default access token lifespan; if the OAuth2 server returns an access token without specifying its expiration time, this value will be used. Note that when this happens, a warning will be logged.
+Default access token lifespan; if the OAuth2 server returns an access token without specifying its expiration time, this value will be used, counted from the time the token was issued. Note that when this happens, a warning will be logged.
 
 Optional, defaults to `PT1H`. Must be a valid [ISO-8601 duration](https://en.wikipedia.org/wiki/ISO_8601#Durations).
 

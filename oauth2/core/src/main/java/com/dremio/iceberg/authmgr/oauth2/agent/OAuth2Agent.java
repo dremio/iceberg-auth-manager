@@ -146,7 +146,8 @@ public final class OAuth2Agent implements Closeable {
    * token.
    */
   private void initWithStaticToken(AccessToken token) {
-    TokensResult currentTokens = TokensResult.of(token);
+    // The token's issuance time is unknown: assume it was issued now.
+    TokensResult currentTokens = TokensResult.of(token, clock.instant());
     currentTokensFuture = CompletableFuture.completedFuture(currentTokens);
     maybeScheduleTokensRenewal(currentTokens, null);
   }
@@ -330,7 +331,8 @@ public final class OAuth2Agent implements Closeable {
   CompletionStage<TokensResult> refreshCurrentTokens(TokensResult currentTokens) {
     RefreshToken refreshToken = currentTokens.getTokens().getRefreshToken();
     if (refreshToken == null
-        || currentTokens.isRefreshTokenExpired(
+        || isRefreshTokenExpired(
+            currentTokens,
             clock.instant().plus(config.getTokenRefreshConfig().getSafetyWindow()))) {
       LOGGER.debug("[{}] Must fetch new tokens, refresh token is null or expired", name);
       return MUST_FETCH_NEW_TOKENS_FUTURE;
@@ -425,17 +427,18 @@ public final class OAuth2Agent implements Closeable {
 
   private Duration nextTokenRefresh(@Nullable TokensResult currentTokens, Instant now) {
     Duration minRefreshDelay = config.getTokenRefreshConfig().getMinRefreshDelay();
-    if (currentTokens == null || currentTokens.isAccessTokenExpired(now)) {
+    if (currentTokens == null) {
       return minRefreshDelay;
     }
-    Instant expirationTime = currentTokens.getAccessTokenExpirationTime();
-    if (expirationTime == null) {
-      Duration defaultLifespan = config.getTokenRefreshConfig().getAccessTokenLifespan();
+    if (currentTokens.getAccessTokenExpirationTime() == null) {
       maybeWarn(
           "[{}] Access token has no expiration time, assuming lifespan of {}",
           name,
-          defaultLifespan);
-      expirationTime = now.plus(defaultLifespan);
+          config.getTokenRefreshConfig().getAccessTokenLifespan());
+    }
+    Instant expirationTime = accessTokenExpirationTime(currentTokens);
+    if (!expirationTime.isAfter(now)) {
+      return minRefreshDelay;
     }
     Duration delay =
         Duration.between(now, expirationTime)
@@ -484,15 +487,17 @@ public final class OAuth2Agent implements Closeable {
       }
       Duration retryAfter = retryAfter(renewalError);
       if (retryAfter != null && retryAfter.compareTo(delay) > 0) {
-        if (currentTokens != null
-            && !currentTokens.isAccessTokenExpired(now)
-            && currentTokens.isAccessTokenExpired(now.plus(retryAfter))) {
+        Instant expirationTime =
+            currentTokens == null ? null : accessTokenExpirationTime(currentTokens);
+        if (expirationTime != null
+            && expirationTime.isAfter(now)
+            && !expirationTime.isAfter(now.plus(retryAfter))) {
           maybeWarn(
               "[{}] Server asked to retry after {}, but the access token expires at {}: "
                   + "it will expire before it can be renewed",
               name,
               retryAfter,
-              currentTokens.getAccessTokenExpirationTime());
+              expirationTime);
         } else {
           LOGGER.debug(
               "[{}] Server asked to retry after {}, delaying next renewal accordingly",
@@ -599,9 +604,8 @@ public final class OAuth2Agent implements Closeable {
     if (newTokens != null) {
       refreshRetries = 0;
       Instant now = clock.instant();
-      Instant expirationTime = expirationTime(newTokens);
       Duration safetyWindow = config.getTokenRefreshConfig().getSafetyWindow();
-      if (expirationTime.minus(safetyWindow).isAfter(now)) {
+      if (accessTokenExpirationTime(newTokens).isAfter(now.plus(safetyWindow))) {
         return CompletableFuture.completedFuture(newTokens);
       } else {
         LOGGER.debug("[{}] Refreshed access token is too short: fetching new tokens instead", name);
@@ -653,15 +657,26 @@ public final class OAuth2Agent implements Closeable {
   }
 
   /**
-   * Returns the access token expiration time, based on {@link
-   * TokensResult#getAccessTokenExpirationTime()} if available, or by adding the default access
-   * token lifespan to the current time otherwise.
+   * Returns the access token expiration time, as resolved by {@link
+   * TokensResult#getAccessTokenExpirationTime()}. If it is unknown, the access token is assumed to
+   * last for the default access token lifespan from the time it was issued.
    */
-  private Instant expirationTime(TokensResult currentTokens) {
-    Instant exp = currentTokens.getAccessTokenExpirationTime();
+  private Instant accessTokenExpirationTime(TokensResult tokens) {
+    Instant exp = tokens.getAccessTokenExpirationTime();
     return exp != null
         ? exp
-        : clock.instant().plus(config.getTokenRefreshConfig().getAccessTokenLifespan());
+        : tokens.getIssuedAt().plus(config.getTokenRefreshConfig().getAccessTokenLifespan());
+  }
+
+  /**
+   * Returns true if the refresh token is expired at the given time, according to {@link
+   * TokensResult#getRefreshTokenExpirationTime()}. If its expiration time is unknown, the refresh
+   * token is assumed not to expire: the worst case is that the server could reject such a token,
+   * which is harmless since new tokens would be fetched.
+   */
+  private static boolean isRefreshTokenExpired(TokensResult tokens, Instant when) {
+    Instant exp = tokens.getRefreshTokenExpirationTime();
+    return exp != null && !exp.isAfter(when);
   }
 
   private void maybeSleep() {
@@ -706,8 +721,8 @@ public final class OAuth2Agent implements Closeable {
     LOGGER.debug("[{}] Waking up...", name);
     TokensResult currentTokens = Futures.getNow(currentTokensFuture);
     if (currentTokens == null
-        || currentTokens.isAccessTokenExpired(
-            now.plus(config.getTokenRefreshConfig().getSafetyWindow()))) {
+        || !accessTokenExpirationTime(currentTokens)
+            .isAfter(now.plus(config.getTokenRefreshConfig().getSafetyWindow()))) {
       LOGGER.debug("[{}] Refreshing tokens immediately", name);
       renewTokens();
     } else {
