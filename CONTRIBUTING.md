@@ -109,6 +109,15 @@ help you to run the right Java version:
   using the identifier for the distribution and version (>= 21) of your choice.
 * [jenv](https://www.jenv.be/) If on a Mac you can use jenv to set the appropriate SDK.
 
+## Compatibility
+
+See the [compatibility policy](docs/installation.md#compatibility). In practice:
+
+* When renaming a configuration property, keep the old name working by adding a relocation rule to
+  `ConfigRelocationInterceptor`. When removing a property, add it to the removed properties there,
+  so that it is ignored with a warning instead of causing a failure.
+* Changes to Java classes, other than `OAuth2Manager`, do not require deprecating the old API first.
+
 ## Good Practices
 
 * `git log` can help you find the original/relevant authors of the code you are modifying. If you

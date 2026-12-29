@@ -68,6 +68,19 @@ dependencies {
 }
 ```
 
+### Compatibility
+
+Configuration properties are the stable interface of the Dremio AuthManager for Apache Iceberg:
+
+* A property that is renamed keeps working under its old name, and a deprecation warning is logged.
+* A property that is removed is ignored, and a warning is logged.
+
+Engines load the AuthManager through the `com.dremio.iceberg.authmgr.oauth2.OAuth2Manager` class,
+set in the `rest.auth.type` property, which implements Iceberg's `AuthManager` interface.
+
+All other Java classes in the `authmgr-oauth2-core` artifact are implementation details: their API
+may change in any release, including minor releases, without prior deprecation.
+
 ### Direct Download
 
 Alternatively, you can download pre-built jars directly from the
