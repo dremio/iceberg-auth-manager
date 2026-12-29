@@ -32,8 +32,16 @@ import org.immutables.value.Value;
 @AuthManagerImmutable
 public abstract class TokensResult {
 
-  public static TokensResult of(AccessToken token) {
-    return ImmutableTokensResult.builder().tokens(new Tokens(token, null)).build();
+  /**
+   * Creates a result for an access token that was not obtained from a token response, e.g. a static
+   * token from the configuration. Its issuance time is generally unknown: callers should pass the
+   * time the token was first seen, as an approximation.
+   */
+  public static TokensResult of(AccessToken token, Instant issuedAt) {
+    return ImmutableTokensResult.builder()
+        .tokens(new Tokens(token, null))
+        .issuedAt(issuedAt)
+        .build();
   }
 
   public static TokensResult of(AccessTokenResponse response, Instant issuedAt) {
@@ -50,34 +58,19 @@ public abstract class TokensResult {
   }
 
   /** The issued tokens. */
+  @Value.Redacted
   public abstract Tokens getTokens();
 
-  /** The time the tokens were issued. */
-  @Nullable
+  /**
+   * The time the tokens were issued. For tokens obtained from a token response, this is the time
+   * the response was received; otherwise, it is an approximation, see {@link #of(AccessToken,
+   * Instant)}.
+   */
   public abstract Instant getIssuedAt();
 
   /** Custom parameters returned in the token response, if any. */
+  @Value.Redacted
   abstract Map<String, Object> getCustomParameters();
-
-  /**
-   * Returns true if the token is expired at the given time, inspecting the token's expiration time
-   * and its JWT claims, if applicable. Note that if no expiration time is found, this method
-   * returns false.
-   */
-  public boolean isAccessTokenExpired(Instant when) {
-    Instant exp = getAccessTokenExpirationTime();
-    return exp != null && !exp.isAfter(when);
-  }
-
-  /**
-   * Returns true if the refresh token is expired at the given time, inspecting the token's
-   * expiration time and its JWT claims, if applicable. Note that if no expiration time is found,
-   * this method returns false.
-   */
-  public boolean isRefreshTokenExpired(Instant when) {
-    Instant exp = getRefreshTokenExpirationTime();
-    return exp != null && !exp.isAfter(when);
-  }
 
   /**
    * The resolved expiration time of the access token, taking into account the response's {@code
@@ -101,7 +94,7 @@ public abstract class TokensResult {
   @Value.Lazy
   @Nullable
   Instant getAccessTokenResponseExpirationTime() {
-    return getIssuedAt() != null && getTokens().getAccessToken().getLifetime() > 0
+    return getTokens().getAccessToken().getLifetime() > 0
         ? getIssuedAt().plusSeconds(getTokens().getAccessToken().getLifetime())
         : null;
   }
@@ -116,9 +109,10 @@ public abstract class TokensResult {
   @Value.Lazy
   @Nullable
   Instant getRefreshTokenResponseExpirationTime() {
-    if (getIssuedAt() != null && getCustomParameters().containsKey("refresh_expires_in")) {
+    if (getCustomParameters().containsKey("refresh_expires_in")) {
       try {
-        long refreshExpiresIn = (long) getCustomParameters().get("refresh_expires_in");
+        long refreshExpiresIn =
+            ((Number) getCustomParameters().get("refresh_expires_in")).longValue();
         if (refreshExpiresIn > 0) {
           return getIssuedAt().plusSeconds(refreshExpiresIn);
         }
