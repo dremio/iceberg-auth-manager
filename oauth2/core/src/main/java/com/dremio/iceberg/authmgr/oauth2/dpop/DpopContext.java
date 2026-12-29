@@ -31,7 +31,6 @@ import com.nimbusds.oauth2.sdk.id.JWTID;
 import com.nimbusds.oauth2.sdk.token.DPoPAccessToken;
 import com.nimbusds.openid.connect.sdk.Nonce;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -180,15 +179,26 @@ public abstract class DpopContext {
    * Strips query and fragment from the URI per RFC 9449 §4.2 so the resulting {@code htu} claim is
    * deterministic regardless of how the caller built the URI. Defensive: Nimbus's proof factory may
    * or may not normalize; doing it here guarantees RFC-compliant output.
+   *
+   * <p>The URI is truncated as a raw string rather than rebuilt from its decoded components, so
+   * that the path keeps its percent-encoding exactly as sent (e.g. {@code %2F} must not become
+   * {@code /}). Unescaped {@code ?} and {@code #} cannot occur before the query or fragment of a
+   * hierarchical URI, so the first one found marks the end of the path.
    */
   private static URI normalizeHtu(URI uri) {
-    if (uri.getQuery() == null && uri.getFragment() == null) {
+    if (uri.getRawQuery() == null && uri.getRawFragment() == null) {
       return uri;
     }
-    try {
-      return new URI(uri.getScheme(), uri.getAuthority(), uri.getPath(), null, null);
-    } catch (URISyntaxException e) {
-      throw new IllegalArgumentException("Invalid htu: " + uri, e);
+    String s = uri.toString();
+    int end = s.length();
+    int query = s.indexOf('?');
+    if (query >= 0) {
+      end = query;
     }
+    int fragment = s.indexOf('#');
+    if (fragment >= 0 && fragment < end) {
+      end = fragment;
+    }
+    return URI.create(s.substring(0, end));
   }
 }

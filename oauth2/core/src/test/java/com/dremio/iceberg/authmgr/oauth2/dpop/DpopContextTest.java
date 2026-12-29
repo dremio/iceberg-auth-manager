@@ -45,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DpopContextTest {
 
@@ -138,6 +139,25 @@ class DpopContextTest {
 
     assertThat(proof.getJWTClaimsSet().getStringClaim("htu"))
         .isEqualTo("https://as.example.com/token");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://rs.example.com/v1/tables/plain",
+        "https://rs.example.com/v1/tables/a%2Fb",
+        "https://rs.example.com/v1/tables/a%2Bb",
+        "https://rs.example.com/v1/tables/a+b",
+        "https://rs.example.com/v1/tables/caf%C3%A9",
+        "https://rs.example.com/v1/tables/a%20b",
+        "https://user%40x@rs.example.com:8443/v1/tables/a%2Fb",
+      })
+  void testCreateProofHtuPreservesPathEncoding(String base) throws Exception {
+    DpopContext ctx = newContext();
+    for (String suffix : new String[] {"", "?snapshots=all", "?a=b%2Fc#frag", "#frag"}) {
+      SignedJWT proof = ctx.createProof(DpopScope.AS, "GET", URI.create(base + suffix), null);
+      assertThat(proof.getJWTClaimsSet().getStringClaim("htu")).isEqualTo(base);
+    }
   }
 
   @Test
