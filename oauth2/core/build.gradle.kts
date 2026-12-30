@@ -205,7 +205,10 @@ tasks.register<JavaExec>("generateDocs") {
   val headerFile = sourceSets.getByName("docs").resources.singleFile
   val header = headerFile.readText()
 
-  inputs.files(inputFile, headerFile)
+  // DocumentationGenerator also reads the *Config.java files in the sibling config directory
+  val configFiles = fileTree(inputFile.resolveSibling("config")) { include("*Config.java") }
+
+  inputs.files(inputFile, headerFile, configFiles)
   outputs.file(outputFile)
 
   args(inputFile.absolutePath, header, outputFile.absolutePath)
