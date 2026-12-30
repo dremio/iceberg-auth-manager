@@ -38,7 +38,7 @@ public abstract class DeviceCodeUserFlow extends UserFlow {
   private static final Logger LOGGER = LoggerFactory.getLogger(DeviceCodeUserFlow.class);
 
   private static final Pattern HIDDEN_CODE_PATTERN =
-      Pattern.compile("<input type=\"hidden\" name=\"code\" value=\"([^\"]+)\">");
+      Pattern.compile("<input type=\"hidden\" name=\"session_code\" value=\"([^\"]+)\">");
 
   protected abstract String getUserCode();
 
@@ -99,7 +99,7 @@ public abstract class DeviceCodeUserFlow extends UserFlow {
     URI formAction = extractFormActionUrl(consentHtml);
     Matcher matcher = HIDDEN_CODE_PATTERN.matcher(consentHtml);
     assertThat(matcher.find()).isTrue();
-    String deviceCode = matcher.group(1);
+    String sessionCode = matcher.group(1);
     // send consent form
     URI consentActionUrl =
         new URI(
@@ -114,8 +114,8 @@ public abstract class DeviceCodeUserFlow extends UserFlow {
     boolean denyConsent = getUserBehavior().isEmulateFailure();
     Map<String, String> data =
         denyConsent
-            ? ImmutableMap.of("code", deviceCode, "cancel", "No")
-            : ImmutableMap.of("code", deviceCode, "accept", "Yes");
+            ? ImmutableMap.of("session_code", sessionCode, "cancel", "No")
+            : ImmutableMap.of("session_code", sessionCode, "accept", "Yes");
     postForm(consentActionConn, data, cookies);
     // Read the response but discard it, as it points to a static success HTML page
     readRedirectUrl(consentActionConn, cookies);

@@ -125,7 +125,12 @@ public interface HttpConfig {
 
   /**
    * A comma-separated list of SSL protocols to use for HTTPS requests. Optional, defaults to the
-   * system protocols.
+   * JVM's default client protocols, which can be set with the {@code jdk.tls.client.protocols}
+   * system property.
+   *
+   * <p>If this option is not set, the {@code https.protocols} system property is also honored. This
+   * is deprecated and will be removed in a future release: use {@code jdk.tls.client.protocols}
+   * instead.
    *
    * <p>This setting is ignored when the {@linkplain #CLIENT_TYPE client type} is set to {@code
    * default}.
@@ -135,7 +140,12 @@ public interface HttpConfig {
 
   /**
    * A comma-separated list of SSL cipher suites to use for HTTPS requests. Optional, defaults to
-   * the system cipher suites.
+   * the JVM's default client cipher suites, which can be set with the {@code
+   * jdk.tls.client.cipherSuites} system property.
+   *
+   * <p>If this option is not set, the {@code https.cipherSuites} system property is also honored.
+   * This is deprecated and will be removed in a future release: use {@code
+   * jdk.tls.client.cipherSuites} instead.
    *
    * <p>This setting is ignored when the {@linkplain #CLIENT_TYPE client type} is set to {@code
    * default}.
