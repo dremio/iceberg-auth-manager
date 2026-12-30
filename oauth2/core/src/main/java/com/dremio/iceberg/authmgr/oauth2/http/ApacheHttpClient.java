@@ -68,8 +68,12 @@ import org.apache.hc.core5.ssl.PrivateKeyStrategy;
 import org.apache.hc.core5.ssl.SSLContextBuilder;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class ApacheHttpClient implements HttpClient {
+
+  private static final Logger LOGGER = LoggerFactory.getLogger(ApacheHttpClient.class);
 
   private final CloseableHttpClient client;
 
@@ -147,7 +151,7 @@ public class ApacheHttpClient implements HttpClient {
     if (httpEntity != null) {
       String body;
       try {
-        body = EntityUtils.toString(httpEntity);
+        body = EntityUtils.toString(httpEntity, Integer.MAX_VALUE);
       } catch (ParseException e) {
         throw new RuntimeException(e);
       }
@@ -162,7 +166,6 @@ public class ApacheHttpClient implements HttpClient {
 
     HttpClientBuilder builder =
         HttpClients.custom()
-            .useSystemProperties()
             .disableAuthCaching()
             .disableCookieManagement()
             // Apache's default retry strategy transparently re-sends a request once after a 429 or
@@ -183,7 +186,6 @@ public class ApacheHttpClient implements HttpClient {
 
     PoolingHttpClientConnectionManagerBuilder connManager =
         PoolingHttpClientConnectionManagerBuilder.create()
-            .useSystemProperties()
             .setPoolConcurrencyPolicy(PoolConcurrencyPolicy.STRICT)
             .setConnPoolPolicy(PoolReusePolicy.LIFO);
 
@@ -228,14 +230,21 @@ public class ApacheHttpClient implements HttpClient {
     connManager.setTlsSocketStrategy(
         new DefaultClientTlsStrategy(
             sslContext,
+            // null means the JVM defaults (see jdk.tls.client.protocols and
+            // jdk.tls.client.cipherSuites)
             config
                 .getSslProtocols()
+                .or(() ->
+                    deprecatedSystemPropertyList("https.protocols", "jdk.tls.client.protocols"))
                 .map(list -> list.toArray(new String[0]))
-                .orElseGet(HttpsSupport::getSystemProtocols),
+                .orElse(null),
             config
                 .getSslCipherSuites()
+                .or(() ->
+                    deprecatedSystemPropertyList(
+                        "https.cipherSuites", "jdk.tls.client.cipherSuites"))
                 .map(list -> list.toArray(new String[0]))
-                .orElseGet(HttpsSupport::getSystemCipherSuits),
+                .orElse(null),
             SSLBufferMode.STATIC,
             HostnameVerificationPolicy.CLIENT,
             config.isSslHostnameVerificationEnabled()
@@ -305,5 +314,23 @@ public class ApacheHttpClient implements HttpClient {
     }
 
     sslContextBuilder.loadKeyMaterial(keyStore, keyPassword, strategy);
+  }
+
+  /**
+   * Returns the comma-separated values of the given legacy system property, if set, and logs a
+   * deprecation warning naming its replacement. Support for these properties will be removed in a
+   * future release.
+   */
+  private static Optional<List<String>> deprecatedSystemPropertyList(
+      String name, String replacement) {
+    String value = System.getProperty(name);
+    if (StringUtils.isBlank(value)) {
+      return Optional.empty();
+    }
+    LOGGER.warn(
+        "System property '{}' is deprecated and will be ignored in a future release, use '{}' instead",
+        name,
+        replacement);
+    return Optional.of(List.of(value.trim().split(" *, *")));
   }
 }

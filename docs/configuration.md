@@ -569,13 +569,17 @@ This setting is ignored when the client type (`rest.auth.oauth2.http.client-type
 
 ### `rest.auth.oauth2.http.ssl.protocols`
 
-A comma-separated list of SSL protocols to use for HTTPS requests. Optional, defaults to the system protocols.
+A comma-separated list of SSL protocols to use for HTTPS requests. Optional, defaults to the JVM's default client protocols, which can be set with the `jdk.tls.client.protocols` system property.
+
+If this option is not set, the `https.protocols` system property is also honored. This is deprecated and will be removed in a future release: use `jdk.tls.client.protocols` instead.
 
 This setting is ignored when the client type (`rest.auth.oauth2.http.client-type`) is set to `default`.
 
 ### `rest.auth.oauth2.http.ssl.cipher-suites`
 
-A comma-separated list of SSL cipher suites to use for HTTPS requests. Optional, defaults to the system cipher suites.
+A comma-separated list of SSL cipher suites to use for HTTPS requests. Optional, defaults to the JVM's default client cipher suites, which can be set with the `jdk.tls.client.cipherSuites` system property.
+
+If this option is not set, the `https.cipherSuites` system property is also honored. This is deprecated and will be removed in a future release: use `jdk.tls.client.cipherSuites` instead.
 
 This setting is ignored when the client type (`rest.auth.oauth2.http.client-type`) is set to `default`.
 
